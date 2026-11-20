@@ -7,16 +7,10 @@ using System.Collections.Generic;
 using System.Text;
 
 namespace Lambdaniv;
-internal partial class AppDbContext : LiteDbContext
+internal partial class AppDbContext(string filename) : LiteDbContext(filename)
 {
   public AotLiteCollection<UserPreference> UserPreferences => Collection<UserPreference>();
-  public AppDbContext(string filename) : base(filename)
-  {
-    BsonMapper.Global.RegisterType<ulong>(
-      uL => new BsonValue(unchecked((long)uL)),
-      bson => unchecked((ulong)bson.AsInt64)
-      );
-  }
+  public AotLiteCollection<GuildPreference> GuildPreferences => Collection<GuildPreference>();
   protected override void OnModelCreating(EntityModelBuilder modelBuilder)
   {
     modelBuilder.Entity<UserPreference>(entity =>
@@ -25,6 +19,10 @@ internal partial class AppDbContext : LiteDbContext
       entity.Property(x => x.VoiceName);
       entity.Property(x => x.Pitch);
       entity.Property(x => x.Tempo);
+    });
+    modelBuilder.Entity<GuildPreference>(entity => {
+      entity.HasKey(x =>x.Id);
+      entity.Property(x => x.TTSChannel);
     });
   }
 }

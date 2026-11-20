@@ -50,7 +50,7 @@ internal static class HardcodedSounds
       "thats a bug" or "that's a bug" => "bug",
       "meteor happens" => "meteorhappens",
       "forge" => "startup",
-      "about that beer I owed ya" => "thatbeer",
+      "about that beer i owed ya" => "thatbeer",
       "travis scott" or "travis touchdown" => "travisscott",
       "luigi i just want to touch you" => "pbgluigi",
       

@@ -25,18 +25,33 @@ public class MessageCreateHandler() : IMessageCreateGatewayHandler
           message.ReplyAsync(AnivModel.MakeString());
           return default;
         }
-        if (guild.GetCurrentUserVoiceStateAsync().Result.ChannelId == message.ChannelId)
+        if (TTSCommands.IsConnected(guild.Id))
         {
-          string hardcoded = HardcodedSounds.GetHardcodedFile(message.Content);
-          if (hardcoded != string.Empty)
+          void SpeakMessage()
           {
-            TTSCommands.Play(guild.Id, new FileSource(hardcoded));
+            string hardcoded = HardcodedSounds.GetHardcodedFile(message.Content);
+            if (hardcoded != string.Empty)
+            {
+              TTSCommands.Play(guild.Id, new FileSource(hardcoded));
+            }
+            else
+            {
+              UserPreference up = LiteDbProvider.GetUserPreference(message.Author.Id) ?? new UserPreference();
+              string cleanContent = message.CleanContent().Result;
+              TTSCommands.Play(guild.Id, new TikTokSource(cleanContent, up));
+            }
+          }
+          if (guild.GetCurrentUserVoiceStateAsync().Result.ChannelId == message.ChannelId)
+          {
+            SpeakMessage();
           }
           else
           {
-            UserPreference up = LiteDbProvider.GetPreference(message.Author.Id) ?? new UserPreference();
-            string cleanContent = message.CleanContent().Result;
-            TTSCommands.Play(guild.Id, new TikTokSource(cleanContent, up));
+            GuildPreference? guildPreference = LiteDbProvider.GetGuildPreference(guild.Id);
+            if (guildPreference != null && unchecked((ulong)guildPreference.TTSChannel) == message.ChannelId)
+            {
+              SpeakMessage();
+            }
           }
         }
       }

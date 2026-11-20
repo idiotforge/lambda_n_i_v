@@ -55,10 +55,7 @@ public class TTSCommands : CommandModule<CommandContext>
     VoiceClient? voiceClient;
     try
     {
-      voiceClient = await Context.Client.JoinVoiceChannelAsync(guildId, channelId, new ()
-      {
-        Logger = new ConsoleLogger(),
-      });
+      voiceClient = await Context.Client.JoinVoiceChannelAsync(guildId, channelId, new ());
     }
     catch (TimeoutException)
     {
@@ -178,7 +175,8 @@ public class TTSCommands : CommandModule<CommandContext>
       await Context.Message.ReplyAsync("what are you even trying to skip?");
     }
   }
-  private bool isValueValid(float value)
+  public static bool IsConnected(ulong guildId) => voiceInstances.ContainsKey(guildId);
+  private static bool IsValueValid(float value)
   {
     if (value > 3 || value < 0.5)
     {
@@ -187,9 +185,20 @@ public class TTSCommands : CommandModule<CommandContext>
     return true;
   }
   [Command("pitch")]
-  public async void SetPitch(float pitch)
+  public async void SetPitch(float pitch = 0.727f)
   {
-    if (!isValueValid(pitch))
+    if (pitch == 0.727f)
+    {
+      pitch = 1;
+      UserPreference? userPreference = LiteDbProvider.GetUserPreference(Context.User.Id);
+      if (userPreference != null)
+      {
+        pitch = userPreference.Pitch;
+      }
+      await Context.Message.ReplyAsync($"your pitch is {pitch}");
+      return;
+    }
+    if (!IsValueValid(pitch))
     {
       await Context.Message.ReplyAsync("invalid value");
     }
@@ -197,9 +206,20 @@ public class TTSCommands : CommandModule<CommandContext>
     await Context.Message.AddReactionAsync(Emojis.Checkmark);
   }
   [Command("tempo")]
-  public async void SetTempo(float tempo)
+  public async void SetTempo(float tempo = 0.727f)
   {
-    if (!isValueValid(tempo))
+    if (tempo == 0.727f)
+    {
+      tempo = 1;
+      UserPreference? userPreference = LiteDbProvider.GetUserPreference(Context.User.Id);
+      if (userPreference != null)
+      {
+        tempo = userPreference.Tempo;
+      }
+      await Context.Message.ReplyAsync($"your tempo is {tempo}");
+      return;
+    }
+    if (!IsValueValid(tempo))
     {
       await Context.Message.ReplyAsync("invalid value");
     }
@@ -207,9 +227,22 @@ public class TTSCommands : CommandModule<CommandContext>
     await Context.Message.AddReactionAsync(Emojis.Checkmark);
   }
   [Command("speed")]
-  public async void SetSpeed(float speed)
+  public async void SetSpeed(float speed = 0.727f)
   {
-    if (!isValueValid(speed))
+    if (speed == 0.727f)
+    {
+      float pitch = 1;
+      float tempo = 1;
+      UserPreference? userPreference = LiteDbProvider.GetUserPreference(Context.User.Id);
+      if (userPreference != null)
+      {
+        pitch = userPreference.Pitch;
+        tempo = userPreference.Tempo;
+      }
+      await Context.Message.ReplyAsync($"your pitch is {pitch} and your tempo is {tempo}");
+      return;
+    }
+    if (!IsValueValid(speed))
     {
       await Context.Message.ReplyAsync("invalid value");
     }
@@ -217,8 +250,19 @@ public class TTSCommands : CommandModule<CommandContext>
     await Context.Message.AddReactionAsync(Emojis.Checkmark);
   }
   [Command("voice")]
-  public async void SetVoice(string voice)
+  public async void SetVoice(string voice = "`")
   {
+    if (voice == "`")
+    {
+      voice = "en_us_002";
+      UserPreference? userPreference = LiteDbProvider.GetUserPreference(Context.User.Id);
+      if (userPreference != null)
+      {
+        voice = userPreference.VoiceName;
+      }
+      await Context.Message.ReplyAsync($"your voice is {voice}");
+      return;
+    }
     if (TTSConfig.Voices.Contains(voice))
     {
       LiteDbProvider.SetPreferenceVoice(Context.User.Id, voice);
@@ -266,5 +310,34 @@ public class TTSCommands : CommandModule<CommandContext>
         await Context.Client.UpdateVoiceStateAsync(new VoiceStateProperties(guildId, null));
       }
     }
+  }
+  [Command("speakthis")]
+  public async void SpeakThis()
+  {
+    if (Context.Guild is not { } guild)
+    {
+      await Context.Message.ReplyAsync("not in a guild.");
+      return;
+    }
+    if (Context.Channel is not { } channel)
+    {
+      return;
+    }
+    ulong guildId = guild.Id;
+    ulong channelId = channel.Id;
+    if (LiteDbProvider.GetGuildPreference(guildId) is not { } guildPreference)
+    {
+      LiteDbProvider.SetGuildPreferenceTTSChannel(guildId, channelId);
+      await Context.Message.ReplyAsync($"reading <#{channelId}> for tts");
+      return;
+    }
+    if (unchecked((ulong)guildPreference.TTSChannel) == channelId)
+    {
+      await Context.Message.ReplyAsync("no longer reading this channel");
+      LiteDbProvider.SetGuildPreferenceTTSChannel(guildId, 0ul);
+      return;
+    }
+    LiteDbProvider.SetGuildPreferenceTTSChannel(guildId, channelId);
+    await Context.Message.ReplyAsync($"reading <#{channelId}> for tts");
   }
 }
