@@ -31,12 +31,13 @@ internal class Program
         options.Intents =
         GatewayIntents.Guilds | GatewayIntents.GuildMessages | GatewayIntents.DirectMessages | GatewayIntents.MessageContent | GatewayIntents.GuildVoiceStates
         )
-        .AddCommands(options =>
-        options.Prefixes = ["$", "λ"]
-        ).AddGatewayHandler<MessageCreateHandler>();
+        .AddApplicationCommands()
+        .AddGatewayHandler<MessageCreateHandler>();
     TTSConfig.TikTokToken = builder.Configuration.GetValue<string>("Lambdaniv:TikTokToken")!;
     var host = builder.Build();
-    host.AddCommandModule<TTSCommands>();
+    host.AddApplicationCommandModule<TTSCommands>();
+    host.AddApplicationCommandModule<TTSCommands.VoiceCommands>();
+    host.AddApplicationCommandModule<AnivCommands>();
     await host.RunAsync();
   }
 }

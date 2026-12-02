@@ -15,6 +15,9 @@ internal static class MessageUtil
       (message.Type != MessageType.Default && message.Type != MessageType.Reply)
       || message.Author.IsBot
       || message.Content.StartsWith('$')
+      || message.Content.StartsWith('.')
+      || message.Content.StartsWith('-')
+      || message.Content.StartsWith('!')
     )
     {
       return false;

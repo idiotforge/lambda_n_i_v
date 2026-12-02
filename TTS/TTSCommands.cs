@@ -13,19 +13,49 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using System.Text;
+using System.Xml.Linq;
 
 namespace Lambdaniv.TTS;
 
-public class TTSCommands : CommandModule<CommandContext>
+public class TTSCommands : ApplicationCommandModule<ApplicationCommandContext>
 {
   static ConcurrentDictionary<ulong, VoiceInstance> voiceInstances = [];
-  [Command("join")]
-  public async void Join(IVoiceGuildChannel? channel = null)
+
+  bool VoiceInstanceExists(ulong guildId)
   {
-    if (Context.Guild is not { } guild)
+    if (!voiceInstances.TryGetValue(guildId, out var voiceInstance) || voiceInstance is null)
+    {
+      Context.Interaction.SendResponseAsync(InteractionCallback.Message(new InteractionMessageProperties().WithContent(
+        "not connected."
+        ).WithFlags(MessageFlags.Ephemeral)));
+      return false;
+    }
+    return true;
+  }
+  bool GuildExists()
+  {
+    if (Context.Guild is null)
+    {
+      Context.Interaction.SendResponseAsync(InteractionCallback.Message(new InteractionMessageProperties().WithContent(
+        "the bot isn't in this guild"
+        ).WithFlags(MessageFlags.Ephemeral)));
+      return false;
+    }
+    return true;
+  }
+  [SlashCommand("join", "joins the user's current voice channel",
+    Contexts = [InteractionContextType.Guild],
+    IntegrationTypes = [ApplicationIntegrationType.GuildInstall]
+    )]
+  public async void Join(
+    [SlashCommandParameter(Name = "vc", Description = "[Optional] the voice channel to join", AllowedChannelTypes = [ChannelType.VoiceGuildChannel])] IVoiceGuildChannel? channel = null
+    )
+  {
+    if (!GuildExists())
     {
       return;
     }
+    Guild guild = Context.Guild!;
 
     var user = Context.User;
 
@@ -40,7 +70,9 @@ public class TTSCommands : CommandModule<CommandContext>
     }
     else
     {
-      await Context.Message.ReplyAsync("have you tried connecting to a vc first?");
+      await Context.Interaction.SendResponseAsync(InteractionCallback.Message(new InteractionMessageProperties().WithContent(
+        "have you tried connecting to a vc first? if you dont wanna, that's ok! just specify the vc parameter"
+        ).WithFlags(MessageFlags.Ephemeral)));
       return;
     }
 
@@ -48,7 +80,9 @@ public class TTSCommands : CommandModule<CommandContext>
 
     if (!voiceInstances.TryAdd(guildId, null))
     {
-      await Context.Message.ReplyAsync("already connected btw");
+      await Context.Interaction.SendResponseAsync(InteractionCallback.Message(new InteractionMessageProperties().WithContent(
+        "already connected btw..."
+        ).WithFlags(MessageFlags.Ephemeral)));
       return;
     }
 
@@ -62,7 +96,9 @@ public class TTSCommands : CommandModule<CommandContext>
       voiceInstances.TryRemove(item: new(guildId, null));
 
       await Context.Client.UpdateVoiceStateAsync(new(guildId, null));
-
+      await Context.Interaction.SendResponseAsync(InteractionCallback.Message(new InteractionMessageProperties().WithContent(
+        "timed out while connecting! are the servers chugging?"
+        ).WithFlags(MessageFlags.Ephemeral)));
       return;
     }
 
@@ -73,8 +109,9 @@ public class TTSCommands : CommandModule<CommandContext>
       voiceInstance.Dispose();
 
       await Context.Client.UpdateVoiceStateAsync(new(guildId, null));
-
-      await Context.Message.ReplyAsync("something went horribly wrong");
+      await Context.Interaction.SendResponseAsync(InteractionCallback.Message(new InteractionMessageProperties().WithContent(
+        "something went horribly wrong"
+        ).WithFlags(MessageFlags.Ephemeral)));
       return;
     }
 
@@ -101,9 +138,15 @@ public class TTSCommands : CommandModule<CommandContext>
 
         await Context.Client.UpdateVoiceStateAsync(new VoiceStateProperties(guildId, null));
       }
+      await Context.Interaction.SendResponseAsync(InteractionCallback.Message(new InteractionMessageProperties().WithContent(
+        "couldn't start voiceClient please try again"
+        ).WithFlags(MessageFlags.Ephemeral)));
       return;
     }
-    await Context.Message.AddReactionAsync(Emojis.Checkmark);
+    await Context.Interaction.SendResponseAsync(InteractionCallback.Message(new InteractionMessageProperties().WithContent(
+      "yo waddup"
+      )));
+    return;
   }
   public static async void Play(ulong guildId, TTSSource source)
   {
@@ -113,53 +156,94 @@ public class TTSCommands : CommandModule<CommandContext>
     }
     voiceInstance.EnqueueAndPlay(source);
   }
-  [Command("play")]
-  public async void PlayFile(string url = "")
+  [SlashCommand("play", "plays contents of a file/url",
+    Contexts = [InteractionContextType.Guild],
+    IntegrationTypes = [ApplicationIntegrationType.GuildInstall]
+    )]
+  public async void PlayFile(
+    [SlashCommandParameter(Name = "url", Description = "URL to play")] string? url = null,
+    [SlashCommandParameter(Name = "attachment", Description = "a file to play")] Attachment? attachment = null
+    )
   {
-    if (Context.Guild is not { } guild)
+    bool addedToQueue = false;
+    if (!GuildExists())
     {
-      await Context.Message.ReplyAsync("not in a guild");
       return;
     }
-    
-    ulong guildId = guild.Id;
-    if (url.StartsWith("https"))
+    ulong guildId = Context.Guild!.Id;
+    if (!VoiceInstanceExists(guildId))
     {
-      Play(guildId, new WebSource(url));
       return;
     }
-    if (Context.Message.Attachments.Count > 0)
+    if (url is not null)
     {
-      if (Context.Message.Attachments[0].ContentType?.StartsWith("audio") == true
-        || Context.Message.Attachments[0].ContentType?.StartsWith("video") == true
-        )
+      if (url.StartsWith("https://"))
       {
-        Play(guildId, new WebSource(Context.Message.Attachments[0].ProxyUrl));
-        return;
+        Play(guildId, new WebSource(url));
+        addedToQueue = true;
       }
     }
-  }
-  [Command("yt")]
-  public async void PlayYT(string text)
-  {
-    if (Context.Guild is not { } guild)
+    else if (attachment is not null)
     {
-      await Context.Message.ReplyAsync("not in a guild");
+      if (attachment.ContentType?.StartsWith("audio") == true
+        || attachment.ContentType?.StartsWith("video") == true
+        )
+      {
+        Play(guildId, new WebSource(attachment.ProxyUrl));
+        addedToQueue = true;
+      }
+    }
+    if (addedToQueue)
+    {
+      await Context.Interaction.SendResponseAsync(InteractionCallback.Message(new InteractionMessageProperties().WithContent(
+        "added to queue"
+        )));
       return;
     }
-
-    ulong guildId = guild.Id;
-    Play(guildId, new YTSource(text));
+    await Context.Interaction.SendResponseAsync(InteractionCallback.Message(new InteractionMessageProperties().WithContent(
+      "cant play that"
+      ).WithFlags(MessageFlags.Ephemeral)));
   }
-  [Command("skip")]
+  [SlashCommand("yt", "plays audio via ytdlp (note that it takes ~5 seconds for youtube to respond)",
+    Contexts = [InteractionContextType.Guild],
+    IntegrationTypes = [ApplicationIntegrationType.GuildInstall]
+    )]
+  public async void PlayYT(
+    [SlashCommandParameter(Name = "url", Description = "a youtube link")] string url
+    )
+  {
+    if (!GuildExists())
+    {
+      return;
+    }
+    ulong guildId = Context.Guild!.Id;
+    if (!VoiceInstanceExists(guildId))
+    {
+      return;
+    }
+    if (url.Contains("youtube.com") || url.Contains("youtu.be"))
+    {
+      Play(guildId, new YTSource(url));
+      await Context.Interaction.SendResponseAsync(InteractionCallback.Message(new InteractionMessageProperties().WithContent(
+        "added to queue"
+        )));
+      return;
+    }
+    await Context.Interaction.SendResponseAsync(InteractionCallback.Message(new InteractionMessageProperties().WithContent(
+      "doesn't seem to be a valid youtube link"
+      ).WithFlags(MessageFlags.Ephemeral)));
+  }
+  [SlashCommand("skip", "skips the entire queue",
+    Contexts = [InteractionContextType.Guild],
+    IntegrationTypes = [ApplicationIntegrationType.GuildInstall]
+    )]
   public async void Skip()
   {
-    if (Context.Guild is not { } guild)
+    ulong guildId = Context.Guild!.Id;
+    if (!VoiceInstanceExists(guildId))
     {
-      await Context.Message.ReplyAsync("not in a guild");
       return;
     }
-    ulong guildId = guild.Id;
     if (!voiceInstances.TryGetValue(guildId, out var voiceInstance) || voiceInstance is null)
     {
       return;
@@ -167,129 +251,177 @@ public class TTSCommands : CommandModule<CommandContext>
 
     if (voiceInstance.IsPlaying())
     {
-      await Context.Message.AddReactionAsync(Emojis.Checkmark);
       voiceInstance.Skip();
+      await Context.Interaction.SendResponseAsync(InteractionCallback.Message(new InteractionMessageProperties().WithContent(
+        "skipping allat"
+        )));
+      return;
     }
     else
     {
-      await Context.Message.ReplyAsync("what are you even trying to skip?");
+      await Context.Interaction.SendResponseAsync(InteractionCallback.Message(new InteractionMessageProperties().WithContent(
+        "what are you even trying to skip?"
+        ).WithFlags(MessageFlags.Ephemeral)));
+      return;
     }
   }
   public static bool IsConnected(ulong guildId) => voiceInstances.ContainsKey(guildId);
-  private static bool IsValueValid(float value)
+  [SlashCommand("voice", "Change how your tts sounds")]
+  public class VoiceCommands : ApplicationCommandModule<ApplicationCommandContext>
   {
-    if (value > 3 || value < 0.5)
+    [SubSlashCommand("pitch", "the pitch of your voice")]
+    public class PitchModule : ApplicationCommandModule<ApplicationCommandContext>
     {
-      return false;
-    }
-    return true;
-  }
-  [Command("pitch")]
-  public async void SetPitch(float pitch = 0.727f)
-  {
-    if (pitch == 0.727f)
-    {
-      pitch = 1;
-      UserPreference? userPreference = LiteDbProvider.GetUserPreference(Context.User.Id);
-      if (userPreference != null)
+      [SubSlashCommand("get", "get the current pitch")]
+      public async void Get()
       {
-        pitch = userPreference.Pitch;
+        float pitch = 1;
+        UserPreference? userPreference = LiteDbProvider.GetUserPreference(Context.User.Id);
+        if (userPreference != null)
+        {
+          pitch = userPreference.Pitch;
+        }
+        await Context.Interaction.SendResponseAsync(InteractionCallback.Message(new InteractionMessageProperties().WithContent(
+          $"your pitch is {pitch}"
+          ).WithFlags(MessageFlags.Ephemeral)));
+        return;
       }
-      await Context.Message.ReplyAsync($"your pitch is {pitch}");
-      return;
-    }
-    if (!IsValueValid(pitch))
-    {
-      await Context.Message.ReplyAsync("invalid value");
-    }
-    LiteDbProvider.SetPreferencePitch(Context.User.Id, pitch);
-    await Context.Message.AddReactionAsync(Emojis.Checkmark);
-  }
-  [Command("tempo")]
-  public async void SetTempo(float tempo = 0.727f)
-  {
-    if (tempo == 0.727f)
-    {
-      tempo = 1;
-      UserPreference? userPreference = LiteDbProvider.GetUserPreference(Context.User.Id);
-      if (userPreference != null)
+      [SubSlashCommand("set", "set pitch")]
+      public async void Set(
+        [SlashCommandParameter(Name = "pitch", Description = "Value from 0.5 to 3", MinValue = 0.5, MaxValue = 3)] float pitch = 1f
+        )
       {
-        tempo = userPreference.Tempo;
+        LiteDbProvider.SetPreferencePitch(Context.User.Id, pitch);
+        await Context.Interaction.SendResponseAsync(InteractionCallback.Message(new InteractionMessageProperties().WithContent(
+            $"set your pitch to {pitch}"
+            ).WithFlags(MessageFlags.Ephemeral)));
+        return;
       }
-      await Context.Message.ReplyAsync($"your tempo is {tempo}");
-      return;
     }
-    if (!IsValueValid(tempo))
+    [SubSlashCommand("tempo", "the tempo of your voice")]
+    public class TempoModule : ApplicationCommandModule<ApplicationCommandContext>
     {
-      await Context.Message.ReplyAsync("invalid value");
-    }
-    LiteDbProvider.SetPreferenceTempo(Context.User.Id, tempo);
-    await Context.Message.AddReactionAsync(Emojis.Checkmark);
-  }
-  [Command("speed")]
-  public async void SetSpeed(float speed = 0.727f)
-  {
-    if (speed == 0.727f)
-    {
-      float pitch = 1;
-      float tempo = 1;
-      UserPreference? userPreference = LiteDbProvider.GetUserPreference(Context.User.Id);
-      if (userPreference != null)
+      [SubSlashCommand("get", "get the current tempo")]
+      public async void Get()
       {
-        pitch = userPreference.Pitch;
-        tempo = userPreference.Tempo;
+        float tempo = 1;
+        UserPreference? userPreference = LiteDbProvider.GetUserPreference(Context.User.Id);
+        if (userPreference != null)
+        {
+          tempo = userPreference.Tempo;
+        }
+        await Context.Interaction.SendResponseAsync(InteractionCallback.Message(new InteractionMessageProperties().WithContent(
+          $"your tempo is {tempo}"
+          ).WithFlags(MessageFlags.Ephemeral)));
+        return;
       }
-      await Context.Message.ReplyAsync($"your pitch is {pitch} and your tempo is {tempo}");
-      return;
-    }
-    if (!IsValueValid(speed))
-    {
-      await Context.Message.ReplyAsync("invalid value");
-    }
-    LiteDbProvider.SetPreferenceSpeed(Context.User.Id, speed);
-    await Context.Message.AddReactionAsync(Emojis.Checkmark);
-  }
-  [Command("voice")]
-  public async void SetVoice(string voice = "`")
-  {
-    if (voice == "`")
-    {
-      voice = "en_us_002";
-      UserPreference? userPreference = LiteDbProvider.GetUserPreference(Context.User.Id);
-      if (userPreference != null)
+      [SubSlashCommand("set", "set tempo")]
+      public async void Set(
+        [SlashCommandParameter(Name = "tempo", Description = "Value from 0.5 to 3", MinValue = 0.5, MaxValue = 3)] float tempo = 1f
+        )
       {
-        voice = userPreference.VoiceName;
+        LiteDbProvider.SetPreferenceTempo(Context.User.Id, tempo);
+        await Context.Interaction.SendResponseAsync(InteractionCallback.Message(new InteractionMessageProperties().WithContent(
+            $"set your tempo to {tempo}"
+            ).WithFlags(MessageFlags.Ephemeral)));
+        return;
       }
-      await Context.Message.ReplyAsync($"your voice is {voice}");
-      return;
     }
-    if (TTSConfig.Voices.Contains(voice))
+    [SubSlashCommand("speed", "the speed of your voice")]
+    public class SpeedModule : ApplicationCommandModule<ApplicationCommandContext>
     {
-      LiteDbProvider.SetPreferenceVoice(Context.User.Id, voice);
-      await Context.Message.AddReactionAsync(Emojis.Checkmark);
-      return;
+      [SubSlashCommand("get", "get the current speed")]
+      public async void Get()
+      {
+        float speed = 1;
+        UserPreference? userPreference = LiteDbProvider.GetUserPreference(Context.User.Id);
+        if (userPreference != null)
+        {
+          speed = (userPreference.Pitch + userPreference.Tempo) / 2;
+        }
+        await Context.Interaction.SendResponseAsync(InteractionCallback.Message(new InteractionMessageProperties().WithContent(
+          $"your speed is {speed}"
+          ).WithFlags(MessageFlags.Ephemeral)));
+        return;
+      }
+      [SubSlashCommand("set", "set speed")]
+      public async void Set(
+        [SlashCommandParameter(Name = "speed", Description = "Value from 0.5 to 3", MinValue = 0.5, MaxValue = 3)] float speed = 1f
+        )
+      {
+        LiteDbProvider.SetPreferenceSpeed(Context.User.Id, speed);
+        await Context.Interaction.SendResponseAsync(InteractionCallback.Message(new InteractionMessageProperties().WithContent(
+            $"set your speed to {speed}"
+            ).WithFlags(MessageFlags.Ephemeral)));
+        return;
+      }
     }
-    await Context.Message.ReplyAsync("invalid voice");
+    [SubSlashCommand("name", "the name of your voice")]
+    public class VoiceNameModule : ApplicationCommandModule<ApplicationCommandContext>
+    {
+      [SubSlashCommand("get", "get the voice name")]
+      public async void Get()
+      {
+        string name = "en_us_002";
+        UserPreference? userPreference = LiteDbProvider.GetUserPreference(Context.User.Id);
+        if (userPreference != null)
+        {
+          name = userPreference.VoiceName;
+        }
+        await Context.Interaction.SendResponseAsync(InteractionCallback.Message(new InteractionMessageProperties().WithContent(
+          $"your voice name is {name}"
+          ).WithFlags(MessageFlags.Ephemeral)));
+        return;
+      }
+      [SubSlashCommand("set", "set voice name")]
+      public async void Set(
+        [SlashCommandParameter(Name = "name1", Description = "Page 1")] TTSConfig.Voice1 name1 = TTSConfig.Voice1.en_us_002,
+        [SlashCommandParameter(Name = "name2", Description = "Page 2")] TTSConfig.Voice2? name2 = null,
+        [SlashCommandParameter(Name = "name3", Description = "Page 3")] TTSConfig.Voice3? name3 = null,
+        [SlashCommandParameter(Name = "name4", Description = "Page 4")] TTSConfig.Voice4? name4 = null
+        )
+      {
+        string voice = name1.ToString();
+        if (name2 is not null)
+        {
+          voice = name2.ToString()!;
+        }
+        else if (name3 is not null)
+        {
+          voice = name3.ToString()!;
+        }
+        else if (name4 is not null)
+        {
+          voice = name4.ToString()!;
+        }
+        LiteDbProvider.SetPreferenceVoice(Context.User.Id, voice);
+        await Context.Interaction.SendResponseAsync(InteractionCallback.Message(new InteractionMessageProperties().WithContent(
+            $"set your voice to {voice}"
+            ).WithFlags(MessageFlags.Ephemeral)));
+        return;
+      }
+    }
   }
-  [Command("voicelist")]
-  public async void VoiceList()
-  {
-    await Context.Message.ReplyAsync(string.Join('\n', TTSConfig.Voices));
-  }
-  [Command("kill")]
+  [SlashCommand("kill", "makes the bot leave it's current vc", 
+    Contexts = [InteractionContextType.Guild],
+    IntegrationTypes = [ApplicationIntegrationType.GuildInstall]
+    )]
   public async void Kill()
   {
-    if (Context.Guild is not { } guild)
+    if (!GuildExists())
     {
-      await Context.Message.ReplyAsync("not in a guild.");
       return;
     }
-
-    ulong guildId = guild.Id;
-
+    ulong guildId = Context.Guild!.Id;
+    if (!VoiceInstanceExists(guildId))
+    {
+      return;
+    }
     if (!voiceInstances.TryGetValue(guildId, out var voiceInstance) || voiceInstance is null)
     {
-      await Context.Message.ReplyAsync("not connected but will try anyway");
+      await Context.Interaction.SendResponseAsync(InteractionCallback.Message(new InteractionMessageProperties().WithContent(
+        $"not connected but will try anyway"
+        ).WithFlags(MessageFlags.Ephemeral)));
       try
       {
         await Context.Client.UpdateVoiceStateAsync(new VoiceStateProperties(guildId, null));
@@ -311,33 +443,41 @@ public class TTSCommands : CommandModule<CommandContext>
       }
     }
   }
-  [Command("speakthis")]
+  [SlashCommand("speakthis", "makes the tts speak this channel's messages",
+    Contexts = [InteractionContextType.Guild],
+    IntegrationTypes = [ApplicationIntegrationType.GuildInstall]
+    )]
   public async void SpeakThis()
   {
-    if (Context.Guild is not { } guild)
+    if (!GuildExists())
     {
-      await Context.Message.ReplyAsync("not in a guild.");
       return;
     }
     if (Context.Channel is not { } channel)
     {
+      await Context.Interaction.SendResponseAsync(InteractionCallback.Message(new InteractionMessageProperties().WithContent(
+        "channel is invalid"
+        ).WithFlags(MessageFlags.Ephemeral)));
       return;
     }
-    ulong guildId = guild.Id;
+    ulong guildId = Context.Guild!.Id;
     ulong channelId = channel.Id;
     if (LiteDbProvider.GetGuildPreference(guildId) is not { } guildPreference)
     {
       LiteDbProvider.SetGuildPreferenceTTSChannel(guildId, channelId);
-      await Context.Message.ReplyAsync($"reading <#{channelId}> for tts");
-      return;
     }
-    if (unchecked((ulong)guildPreference.TTSChannel) == channelId)
+    else if (unchecked((ulong)guildPreference.TTSChannel) == channelId)
     {
-      await Context.Message.ReplyAsync("no longer reading this channel");
+      await Context.Interaction.SendResponseAsync(InteractionCallback.Message(new InteractionMessageProperties().WithContent(
+        $"no longer reading <#{channelId}> for tts"
+        )));
       LiteDbProvider.SetGuildPreferenceTTSChannel(guildId, 0ul);
       return;
     }
     LiteDbProvider.SetGuildPreferenceTTSChannel(guildId, channelId);
-    await Context.Message.ReplyAsync($"reading <#{channelId}> for tts");
+    await Context.Interaction.SendResponseAsync(InteractionCallback.Message(new InteractionMessageProperties().WithContent(
+      $"reading <#{channelId}> for tts"
+      )));
+    return;
   }
 }
