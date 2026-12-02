@@ -420,7 +420,7 @@ public class TTSCommands : ApplicationCommandModule<ApplicationCommandContext>
     if (!voiceInstances.TryGetValue(guildId, out var voiceInstance) || voiceInstance is null)
     {
       await Context.Interaction.SendResponseAsync(InteractionCallback.Message(new InteractionMessageProperties().WithContent(
-        $"not connected but will try anyway"
+        "not connected but will try anyway"
         ).WithFlags(MessageFlags.Ephemeral)));
       try
       {
@@ -442,6 +442,9 @@ public class TTSCommands : ApplicationCommandModule<ApplicationCommandContext>
         await Context.Client.UpdateVoiceStateAsync(new VoiceStateProperties(guildId, null));
       }
     }
+    await Context.Interaction.SendResponseAsync(InteractionCallback.Message(new InteractionMessageProperties().WithContent(
+      "λ_n_i_v fell out of the world"
+      )));
   }
   [SlashCommand("speakthis", "makes the tts speak this channel's messages",
     Contexts = [InteractionContextType.Guild],
