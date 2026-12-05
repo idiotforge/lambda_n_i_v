@@ -51,107 +51,112 @@ public class TTSCommands : ApplicationCommandModule<ApplicationCommandContext>
     [SlashCommandParameter(Name = "vc", Description = "[Optional] the voice channel to join", AllowedChannelTypes = [ChannelType.VoiceGuildChannel])] IVoiceGuildChannel? channel = null
     )
   {
-    if (!GuildExists())
-    {
-      return;
-    }
-    Guild guild = Context.Guild!;
-
-    var user = Context.User;
-
-    ulong channelId;
-    if (channel is not null)
-    {
-      channelId = channel.Id;
-    }
-    else if (guild.VoiceStates.TryGetValue(user.Id, out var voiceState))
-    {
-      channelId = voiceState.ChannelId.GetValueOrDefault();
-    }
-    else
-    {
-      await Context.Interaction.SendResponseAsync(InteractionCallback.Message(new InteractionMessageProperties().WithContent(
-        "have you tried connecting to a vc first? if you dont wanna, that's ok! just specify the vc parameter"
-        ).WithFlags(MessageFlags.Ephemeral)));
-      return;
-    }
-
-    var guildId = guild.Id;
-
-    if (!voiceInstances.TryAdd(guildId, null))
-    {
-      await Context.Interaction.SendResponseAsync(InteractionCallback.Message(new InteractionMessageProperties().WithContent(
-        "already connected btw..."
-        ).WithFlags(MessageFlags.Ephemeral)));
-      return;
-    }
-
-    VoiceClient? voiceClient;
     try
     {
-      voiceClient = await Context.Client.JoinVoiceChannelAsync(guildId, channelId, new ());
-    }
-    catch (TimeoutException)
-    {
-      voiceInstances.TryRemove(item: new(guildId, null));
 
-      await Context.Client.UpdateVoiceStateAsync(new(guildId, null));
-      await Context.Interaction.SendResponseAsync(InteractionCallback.Message(new InteractionMessageProperties().WithContent(
-        "timed out while connecting! are the servers chugging?"
-        ).WithFlags(MessageFlags.Ephemeral)));
-      return;
-    }
+      if (!GuildExists())
+      {
+        return;
+      }
+      Guild guild = Context.Guild!;
 
-    VoiceInstance voiceInstance = new(voiceClient);
+      var user = Context.User;
 
-    if (!voiceInstances.TryUpdate(guildId, voiceInstance, null))
-    {
-      voiceInstance.Dispose();
+      ulong channelId;
+      if (channel is not null)
+      {
+        channelId = channel.Id;
+      }
+      else if (guild.VoiceStates.TryGetValue(user.Id, out var voiceState))
+      {
+        channelId = voiceState.ChannelId.GetValueOrDefault();
+      }
+      else
+      {
+        await Context.Interaction.SendResponseAsync(InteractionCallback.Message(new InteractionMessageProperties().WithContent(
+          "have you tried connecting to a vc first? if you dont wanna, that's ok! just specify the vc parameter"
+          ).WithFlags(MessageFlags.Ephemeral)));
+        return;
+      }
 
-      await Context.Client.UpdateVoiceStateAsync(new(guildId, null));
-      await Context.Interaction.SendResponseAsync(InteractionCallback.Message(new InteractionMessageProperties().WithContent(
-        "something went horribly wrong"
-        ).WithFlags(MessageFlags.Ephemeral)));
-      return;
-    }
+      var guildId = guild.Id;
 
-    voiceClient.Disconnect += args =>
-    {
-      if (args.Reconnect)
-        return default;
+      if (!voiceInstances.TryAdd(guildId, null))
+      {
+        await Context.Interaction.SendResponseAsync(InteractionCallback.Message(new InteractionMessageProperties().WithContent(
+          "already connected btw..."
+          ).WithFlags(MessageFlags.Ephemeral)));
+        return;
+      }
 
-      if (voiceInstances.TryRemove(item: new(guildId, voiceInstance)))
-        voiceInstance.Dispose();
+      VoiceClient? voiceClient;
+      try
+      {
+        voiceClient = await Context.Client.JoinVoiceChannelAsync(guildId, channelId, new());
+      }
+      catch (TimeoutException)
+      {
+        voiceInstances.TryRemove(item: new(guildId, null));
 
-      return default;
-    };
-    voiceClient.Ready += () =>
-    {
-      voiceInstance.Ready = true;
-      return default;
-    };
+        await Context.Client.UpdateVoiceStateAsync(new(guildId, null));
+        await Context.Interaction.SendResponseAsync(InteractionCallback.Message(new InteractionMessageProperties().WithContent(
+          "timed out while connecting! are the servers chugging?"
+          ).WithFlags(MessageFlags.Ephemeral)));
+        return;
+      }
 
-    try
-    {
-      await voiceClient.StartAsync();
-    }
-    catch
-    {
-      if (voiceInstances.TryRemove(item: new(guildId, voiceInstance)))
+      VoiceInstance voiceInstance = new(voiceClient);
+
+      if (!voiceInstances.TryUpdate(guildId, voiceInstance, null))
       {
         voiceInstance.Dispose();
 
-        await Context.Client.UpdateVoiceStateAsync(new VoiceStateProperties(guildId, null));
+        await Context.Client.UpdateVoiceStateAsync(new(guildId, null));
+        await Context.Interaction.SendResponseAsync(InteractionCallback.Message(new InteractionMessageProperties().WithContent(
+          "something went horribly wrong"
+          ).WithFlags(MessageFlags.Ephemeral)));
+        return;
+      }
+
+      voiceClient.Disconnect += args =>
+      {
+        if (args.Reconnect)
+          return default;
+
+        if (voiceInstances.TryRemove(item: new(guildId, voiceInstance)))
+          voiceInstance.Dispose();
+
+        return default;
+      };
+      voiceClient.Ready += () =>
+      {
+        voiceInstance.Ready = true;
+        return default;
+      };
+
+      try
+      {
+        await voiceClient.StartAsync();
+      }
+      catch
+      {
+        if (voiceInstances.TryRemove(item: new(guildId, voiceInstance)))
+        {
+          voiceInstance.Dispose();
+
+          await Context.Client.UpdateVoiceStateAsync(new VoiceStateProperties(guildId, null));
+        }
+        await Context.Interaction.SendResponseAsync(InteractionCallback.Message(new InteractionMessageProperties().WithContent(
+          "couldn't start voiceClient please try again"
+          ).WithFlags(MessageFlags.Ephemeral)));
+        return;
       }
       await Context.Interaction.SendResponseAsync(InteractionCallback.Message(new InteractionMessageProperties().WithContent(
-        "couldn't start voiceClient please try again"
-        ).WithFlags(MessageFlags.Ephemeral)));
+        "yo waddup"
+        )));
       return;
     }
-    await Context.Interaction.SendResponseAsync(InteractionCallback.Message(new InteractionMessageProperties().WithContent(
-      "yo waddup"
-      )));
-    return;
+    catch { return; }
   }
   public static async void Play(ulong guildId, TTSSource source)
   {
