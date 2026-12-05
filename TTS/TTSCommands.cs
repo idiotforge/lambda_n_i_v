@@ -125,6 +125,11 @@ public class TTSCommands : ApplicationCommandModule<ApplicationCommandContext>
 
       return default;
     };
+    voiceClient.Ready += () =>
+    {
+      voiceInstance.Ready = true;
+      return default;
+    };
 
     try
     {
@@ -413,10 +418,6 @@ public class TTSCommands : ApplicationCommandModule<ApplicationCommandContext>
       return;
     }
     ulong guildId = Context.Guild!.Id;
-    if (!VoiceInstanceExists(guildId))
-    {
-      return;
-    }
     if (!voiceInstances.TryGetValue(guildId, out var voiceInstance) || voiceInstance is null)
     {
       await Context.Interaction.SendResponseAsync(InteractionCallback.Message(new InteractionMessageProperties().WithContent(

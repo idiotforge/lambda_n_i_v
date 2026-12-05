@@ -7,6 +7,7 @@ namespace Lambdaniv.TTS;
 internal sealed class VoiceInstance(VoiceClient client) : IDisposable
 {
   public VoiceClient Client => client;
+  public bool Ready = false;
   private CancellationTokenSource cancellationTokenSource = new();
   public readonly Queue<TTSSource> TTSQueue = new();
   private byte isPlaying = 0;
@@ -21,44 +22,48 @@ internal sealed class VoiceInstance(VoiceClient client) : IDisposable
   }
   public async void Play(TTSSource source)
   {
-    using var job = TryEnterJob();
-    if (job is not { CancellationToken: var cancellationToken })
+    if (Ready)
     {
-      return;
-    }
-    var voiceClient = client;
-    try
-    {
-      await voiceClient.EnterSpeakingStateAsync(new SpeakingProperties(SpeakingFlags.Microphone));
-    }
-    catch (TaskCanceledException)
-    {
-      voiceClient.Abort();
-      return;
-    }
-    using var voiceStream = voiceClient.CreateVoiceStream();
-    using OpusEncodeStream opusEncodeStream = new(voiceStream,
-      PcmFormat.Short,
-      VoiceChannels.Stereo,
-      OpusApplication.Audio
-      );
-    var ffmpeg = await source.GetFFMpegArgs(opusEncodeStream, cancellationToken);
-    if (ffmpeg is not null)
-    {
+
+      using var job = TryEnterJob();
+      if (job is not { CancellationToken: var cancellationToken })
+      {
+        return;
+      }
+      var voiceClient = client;
       try
       {
-        await ffmpeg.ProcessAsynchronously();
-        await opusEncodeStream.FlushAsync(cancellationToken);
+        await voiceClient.EnterSpeakingStateAsync(new SpeakingProperties(SpeakingFlags.Microphone));
       }
-      catch (Exception ex)
+      catch (TaskCanceledException)
       {
-        if (ex is FFMpegException)
+        voiceClient.Abort();
+        return;
+      }
+      using var voiceStream = voiceClient.CreateVoiceStream();
+      using OpusEncodeStream opusEncodeStream = new(voiceStream,
+        PcmFormat.Short,
+        VoiceChannels.Stereo,
+        OpusApplication.Audio
+        );
+      var ffmpeg = await source.GetFFMpegArgs(opusEncodeStream, cancellationToken);
+      if (ffmpeg is not null)
+      {
+        try
         {
-          return;
+          await ffmpeg.ProcessAsynchronously();
+          await opusEncodeStream.FlushAsync(cancellationToken);
         }
-        if (ex is not OperationCanceledException and not AggregateException { InnerException: OperationCanceledException })
+        catch (Exception ex)
         {
-          throw;
+          if (ex is FFMpegException)
+          {
+            return;
+          }
+          if (ex is not OperationCanceledException and not AggregateException { InnerException: OperationCanceledException })
+          {
+            throw;
+          }
         }
       }
     }
